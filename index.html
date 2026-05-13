@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>命の星図 ─ 天命鑑定</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #05040a; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+
+// ── 定数 ─────────────────────────────────────────────────────────────────────
+const JIKKAN  = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
+const JUNISHI = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+const GOGYO   = ["木","火","土","金","水","木","火","土","金","水"];
+const SEIZA   = [
+  {name:"牡羊座",sym:"♈",start:[3,21],key:"aries"},
+  {name:"牡牛座",sym:"♉",start:[4,20],key:"taurus"},
+  {name:"双子座",sym:"♊",start:[5,21],key:"gemini"},
+  {name:"蟹座",  sym:"♋",start:[6,21],key:"cancer"},
+  {name:"獅子座",sym:"♌",start:[7,23],key:"leo"},
+  {name:"乙女座",sym:"♍",start:[8,23],key:"virgo"},
+  {name:"天秤座",sym:"♎",start:[9,23],key:"libra"},
+  {name:"蠍座",  sym:"♏",start:[10,23],key:"scorpio"},
+  {name:"射手座",sym:"♐",start:[11,22],key:"sagittarius"},
+  {name:"山羊座",sym:"♑",start:[12,22],key:"capricorn"},
+  {name:"水瓶座",sym:"♒",start:[1,20],key:"aquarius"},
+  {name:"魚座",  sym:"♓",start:[2,19],key:"pisces"},
+];
+const KYUSEI = ["","一白水星","二黒土星","三碧木星","四緑木星","五黄土星","六白金星","七赤金星","八白土星","九紫火星"];
+const PREFS  = ["北海道","青森","岩手","宮城","秋田","山形","福島","茨城","栃木","群馬","埼玉","千葉","東京","神奈川","新潟","富山","石川","福井","山梨","長野","岐阜","静岡","愛知","三重","滋賀","京都","大阪","兵庫","奈良","和歌山","鳥取","島根","岡山","広島","山口","徳島","香川","愛媛","高知","福岡","佐賀","長崎","熊本","大分","宮崎","鹿児島","沖縄"];
+const PREF_LAT = {"北海道":43.06,"青森":40.82,"岩手":39.70,"宮城":38.27,"秋田":39.72,"山形":38.24,"福島":37.75,"茨城":36.34,"栃木":36.57,"群馬":36.39,"埼玉":35.86,"千葉":35.61,"東京":35.69,"神奈川":35.45,"新潟":37.90,"富山":36.70,"石川":36.59,"福井":36.07,"山梨":35.66,"長野":36.65,"岐阜":35.39,"静岡":34.98,"愛知":35.18,"三重":34.73,"滋賀":35.00,"京都":35.02,"大阪":34.69,"兵庫":34.69,"奈良":34.69,"和歌山":34.23,"鳥取":35.50,"島根":35.47,"岡山":34.66,"広島":34.40,"山口":34.19,"徳島":34.07,"香川":34.34,"愛媛":33.84,"高知":33.56,"福岡":33.61,"佐賀":33.25,"長崎":32.74,"熊本":32.79,"大分":33.24,"宮崎":31.91,"鹿児島":31.56,"沖縄":26.21};
+
+// ── 命式計算 ──────────────────────────────────────────────────────────────────
+function getYearKS(y) {
+  return { kan:JIKKAN[((y-4)%10+10)%10], shi:JUNISHI[((y-4)%12+12)%12] };
+}
+function getMonthKS(y,m,d) {
+  const nd=[0,6,4,6,5,6,6,7,8,8,8,7,7];
+  let nm=d<nd[m]?m-1:m; if(nm===0)nm=12;
+  const shi=nm%12;
+  const base=[2,4,6,8,0][((y-4)%10+10)%10%5];
+  return { kan:JIKKAN[(base+(shi-2+12)%12)%10], shi:JUNISHI[shi] };
+}
+function getDayKS(y,m,d) {
+  const diff=Math.floor((new Date(y,m-1,d)-new Date(1900,0,1))/86400000);
+  return { kan:JIKKAN[diff%10], shi:JUNISHI[(diff+10)%12] };
+}
+function getHourKS(h,dkIdx) {
+  const shi=Math.floor((h+1)/2)%12;
+  return { kan:JIKKAN[([0,2,4,6,8][dkIdx%5]+shi)%10], shi:JUNISHI[shi] };
+}
+function getSunSign(m,d) {
+  for(let i=0;i<12;i++){
+    const s=SEIZA[i],nx=SEIZA[(i+1)%12];
+    if(m===s.start[0]&&d>=s.start[1]) return s;
+    if(m===nx.start[0]&&d<nx.start[1]) return s;
+  }
+  return SEIZA[11];
+}
+function getMoonSign(y,m,d,h=12) {
+  let yr=y,mo=m; if(mo<=2){yr--;mo+=12;}
+  const A=Math.floor(yr/100),B=2-A+Math.floor(A/4);
+  const jd=Math.floor(365.25*(yr+4716))+Math.floor(30.6001*(mo+1))+d+h/24+B-1524.5;
+  const T=(jd-2451545)/36525;
+  let lon=218.316+(jd-2451545)*13.176358;
+  const Mv=((134.963+477198.868*T)%360)*Math.PI/180;
+  const Dv=((297.850+445267.111*T)%360)*Math.PI/180;
+  const Ms=((357.529+35999.050*T)%360)*Math.PI/180;
+  const Fv=((93.272+483202.018*T)%360)*Math.PI/180;
+  lon+=6.289*Math.sin(Mv)+1.274*Math.sin(2*Dv-Mv)+0.658*Math.sin(2*Dv)+0.214*Math.sin(2*Mv)-0.186*Math.sin(Ms)-0.114*Math.sin(2*Fv);
+  return SEIZA[Math.floor(((lon%360)+360)%360/30)];
+}
+function getAsc(h,min,lat) {
+  return SEIZA[Math.floor(((h+min/60)/2+6+(lat>40?1:0)+12)%12)];
+}
+function getKyusei(y) {
+  let s=String(y).split('').reduce((a,b)=>a+Number(b),0);
+  while(s>9) s=String(s).split('').reduce((a,b)=>a+Number(b),0);
+  return KYUSEI[s]||KYUSEI[9];
+}
+function getTenchu(y) {
+  return ['戌亥天中殺','申酉天中殺','午未天中殺','辰巳天中殺','寅卯天中殺','子丑天中殺'][Math.floor(((y-4)%60+60)%60/10)];
+}
+
+// ── 鑑定文生成 ────────────────────────────────────────────────────────────────
+const NICHI_MASTER = {
+  甲:["甲木の日主。まっすぐに天へと伸びる大樹のような魂を持ちます。","強い意志と正義感を備え、リーダーシップに優れます。","人を導く力と、揺るぎない理想を胸に生きる人です。"],
+  乙:["乙木の日主。しなやかに環境に適応する草花のような魂。","繊細な美的センスと強い生命力を兼ね備えます。","柔軟さの中に芯の強さを持ち、人の心を癒します。"],
+  丙:["丙火の日主。太陽のように周囲を明るく照らす魂。","情熱と行動力に溢れ、人を惹きつけるカリスマ性があります。","暖かく開放的で、どこにいても場を明るくします。"],
+  丁:["丁火の日主。静かに灯り続けるろうそくの炎のような魂。","繊細で直感力に優れ、芸術や精神世界に親しみます。","内なる光で人の心を温め、深い絆を築きます。"],
+  戊:["戊土の日主。大地のように安定した包容力を持つ魂。","どっしりと構え、周囲の人を支える大きな力があります。","信頼と誠実さを大切にし、人から頼られる存在です。"],
+  己:["己土の日主。豊かな畑のように万物を育む魂。","深い共感力と養育的な愛情を持ちます。","柔軟な意志の強さで、人の成長を静かに支えます。"],
+  庚:["庚金の日主。磨かれた剣のように鋭く純粋な魂。","強い意志と決断力を持ち、困難に屈しません。","高い理想と正義感で、道を切り開いていきます。"],
+  辛:["辛金の日主。美しく磨かれた宝石のような魂。","繊細な美意識と鋭い洞察力を持ちます。","完璧を求める向上心と、深い知性が魅力です。"],
+  壬:["壬水の日主。大海原のように広大な魂を持ちます。","自由と知的好奇心を愛し、柔軟に変化します。","包容力と適応力で、大きな流れを生み出します。"],
+  癸:["癸水の日主。清らかな泉のように澄んだ魂。","深い感受性と直感力、霊的な感覚を持ちます。","静かに人を潤し、智慧を与える存在です。"],
+};
+const SUN_MEANINGS = {
+  aries:"活力と先駆精神に満ちた魂。新しい道を切り開く勇気と情熱を持ちます。物事を果敢に始める力が天賦の才です。",
+  taurus:"安定と美を愛する魂。五感が鋭く、現実的な豊かさと芸術的センスを兼ね備えます。忍耐強く着実に目標を達成します。",
+  gemini:"知性と好奇心が輝く魂。コミュニケーションの才に恵まれ、多様な分野で活躍します。変化を楽しみ、人をつなぐ架け橋となります。",
+  cancer:"深い愛情と共感力を持つ魂。家族や大切な人を守る本能が強く、直感力に優れます。感受性豊かで、人の心に寄り添えます。",
+  leo:"輝きと情熱を放つ魂。生まれながらのリーダーシップと創造性を持ちます。舞台の中心で輝き、人々に喜びと勇気を与えます。",
+  virgo:"純粋さと完璧への探求心を持つ魂。分析力と几帳面さで、細部まで丁寧に仕事をこなします。人への奉仕に喜びを見出します。",
+  libra:"調和と美を愛する魂。公正さと審美眼に優れ、人間関係を円滑にする才能があります。バランス感覚で周囲に平和をもたらします。",
+  scorpio:"深く強烈な魂。物事の本質を見抜く洞察力と、変容を恐れない力を持ちます。深い絆と究極の真実を求めます。",
+  sagittarius:"自由と真理を求める魂。哲学的思考と広い視野で、遠くを見通す力があります。理想に向かって大きく羽ばたきます。",
+  capricorn:"責任感と野心を持つ魂。粘り強さと実行力で、着実に高みを目指します。時間をかけて磨かれた成熟した輝きを放ちます。",
+  aquarius:"革新と人道主義の魂。独自の視点と未来への洞察力を持ちます。個性を大切にし、社会をより良くしたいという願いがあります。",
+  pisces:"夢と霊性の魂。深い共感力と芸術的感受性を持ちます。境界を超えた愛で人を包み、霊的な真実を追い求めます。",
+};
+const MOON_MEANINGS = {
+  aries:"感情は直感的で情熱的。すぐに行動に移す衝動的な面があります。",
+  taurus:"感情は安定していて穏やか。安心できる環境と感覚的な喜びを求めます。",
+  gemini:"感情は知的に処理されます。言葉で気持ちを表現し、変化を楽しみます。",
+  cancer:"感情は深く豊か。家族への愛着が強く、繊細で直感的な内面を持ちます。",
+  leo:"感情は大胆で温かい。認められることを求め、人への愛情を惜しみなく注ぎます。",
+  virgo:"感情は分析的で慎重。内面で深く処理し、細やかな心遣いで人を支えます。",
+  libra:"感情は調和を求めます。対立を避け、美しい関係性の中に安らぎを見出します。",
+  scorpio:"感情は深く強烈。強い直感と感受性で、物事の真髄まで感じ取ります。",
+  sagittarius:"感情は自由で楽観的。広い視野と理想への情熱で心が動きます。",
+  capricorn:"感情は慎重で責任感が強い。内に秘めた深い愛情と、現実的な判断力があります。",
+  aquarius:"感情は理知的で独立的。人道的な理想に心が動き、個性を大切にします。",
+  pisces:"感情は繊細で霊的。境界が溶けるような共感力と、深い慈愛を内包します。",
+};
+const KYUSEI_MEANINGS = {
+  一白水星:"一白水星は水の星。深い知性と適応力を持ち、物事の本質を見抜く眼を授かります。表面は穏やかながら内に秘めた強い意志があり、困難な状況でもしなやかに対処します。人の心に静かに寄り添い、智慧と癒しを与える役割を担います。",
+  二黒土星:"二黒土星は大地の星。忍耐強く誠実で、人を支えることに喜びを見出します。コツコツと積み上げる力があり、信頼と実績を着実に築いていきます。母なる大地のような包容力で、周囲の人を温かく育みます。",
+  三碧木星:"三碧木星は春の雷鳴の星。独創性と行動力に満ち、常に新しいものを求める先駆者の魂を持ちます。情熱と直感で道を切り開き、周囲に活力と革新をもたらします。芸術・言語・コミュニケーションの分野で才能が輝きます。",
+  四緑木星:"四緑木星は風の星。柔軟で社交的、広い人間関係の中で力を発揮します。信頼を大切にし、誠実さで人の心をつかみます。旅や変化を好み、さまざまな分野で橋渡し役となります。",
+  五黄土星:"五黄土星は中心の星。強いカリスマ性と変革の力を持ちます。物事の中心となり、大きな流れを生み出す力があります。試練を通じて魂が磨かれ、晩年に向かって真の力が開花します。",
+  六白金星:"六白金星は天の星。高い理想と正義感を持ち、完璧を追求する精神の持ち主です。リーダーシップと決断力に優れ、人を正しい方向へ導きます。精神的な高みを目指し続ける魂です。",
+  七赤金星:"七赤金星は悦びの星。コミュニケーション能力と表現力に優れ、人を楽しませる才能があります。美食・芸術・交流を愛し、喜びを周囲と分かち合います。言葉の力で人の心を動かします。",
+  八白土星:"八白土星は山の星。変革と刷新の力を持ちながら、深い安定感を備えます。困難な状況でも揺るがない強さと、物事を新たに生まれ変わらせる力があります。",
+  九紫火星:"九紫火星は太陽の星。直感力と美的センスが際立ち、精神性の高い魂を持ちます。表現力豊かで存在感があり、人を照らす光となります。芸術・宗教・学問の分野で輝きます。",
+};
+const TENCHU_MEANINGS = {
+  戌亥天中殺:"戌亥天中殺を持つあなたは、現実を超えた霊的な感受性と創造力の持ち主です。戌・亥の年月は「空白の時期」とされますが、この空白こそが内なる智慧と霊感の源泉。現実を超えた世界への扉を開く特別な使命を担います。",
+  申酉天中殺:"申酉天中殺を持つあなたは、組織や社会の枠を超えた自由な発想力の持ち主です。申・酉の時期は立ち止まり内省する時。その沈黙の中から、本当の自分と使命への道が見えてきます。",
+  午未天中殺:"午未天中殺を持つあなたは、感情と直感の世界で際立った力を持ちます。午・未の時期はエネルギーの転換点。感情の波を内側で昇華させることで、深い智慧と共感力が磨かれます。",
+  辰巳天中殺:"辰巳天中殺を持つあなたは、変化と変容の中に真の力を持ちます。辰・巳の時期は蛇が脱皮するように古いものを脱ぎ捨てる時。その変容プロセスが、魂の深い成長をもたらします。",
+  寅卯天中殺:"寅卯天中殺を持つあなたは、既存の枠を超えた独自の世界観を持ちます。寅・卯の時期は種が土中で育つ時。表面的な停滞の裏で、内なる力が着実に蓄積されています。",
+  子丑天中殺:"子丑天中殺を持つあなたは、物質と精神の橋渡しをする使命を持ちます。子・丑の時期は冬の静寂。その深い静けさの中で、春に向けての豊かなエネルギーが育まれます。",
+};
+
+function generateReading(info) {
+  const { yKS, mKS, dKS, hKS, sun, moon, asc, ky, tc, gender, y } = info;
+  const dayKan = dKS.kan;
+  const masterLines = NICHI_MASTER[dayKan] || NICHI_MASTER["甲"];
+  const gogyoDayKan = GOGYO[JIKKAN.indexOf(dayKan)];
+  const gogyoYearKan = GOGYO[JIKKAN.indexOf(yKS.kan)];
+  const age = new Date().getFullYear() - y;
+  const pronoun = gender === "女性" ? "女性" : gender === "男性" ? "男性" : "あなた";
+
+  // 四柱推命
+  const shichusuimei = {
+    dayMaster: masterLines.join(""),
+    traits: [
+      `${gogyoDayKan}の気質：${dayKan}日生まれの${pronoun}は、${gogyoDayKan}の持つ本質的な力と深く共鳴します`,
+      `${yKS.kan}${yKS.shi}年生まれ：${gogyoYearKan}の年の気が命式全体に${gogyoYearKan === gogyoDayKan ? "強く共鳴し、その才能を増幅させます" : "バランスと奥行きをもたらします"}`,
+      `月柱${mKS.kan}${mKS.shi}：内面と感情の世界では${GOGYO[JIKKAN.indexOf(mKS.kan)]}の性質が輝き、豊かな感受性をもたらします`,
+      `時柱${hKS.kan}${hKS.shi}：志と晩年運は${GOGYO[JIKKAN.indexOf(hKS.kan)]}に彩られ、人生の後半に向けて大きく開花します`,
+      `日支${dKS.shi}：魂の奥深くに${dKS.shi}の蔵干が宿り、独特の内面世界と精神的な深みを与えています`,
+    ],
+    fortune: `現在${age}歳のあなたは、人生の重要な転換期を歩んでいます。${dayKan}の日主が示すように、あなたの本質的な力は今まさに試され、磨かれている時期です。${gogyoDayKan}の持つエネルギーが充実し、これまでの経験と智慧が結実する好機が訪れています。内なる声に従い、自分らしい道を歩むことで、新たな扉が開かれるでしょう。`,
+    advice: `${dayKan}の日主を持つあなたへ：自らの本質的な強みを信じ、焦らず着実に進んでください。あなたの命式が示す才能は、時間をかけてこそ真の輝きを放ちます。`,
+  };
+
+  // ホロスコープ
+  const horoscope = {
+    sunMeaning: SUN_MEANINGS[sun.key] || "",
+    moonMeaning: MOON_MEANINGS[moon.key] || "",
+    ascMeaning: `${asc.name}のアセンダントは、あなたの社会的な表れ方と第一印象を司ります。外の世界に対しては${asc.name}の特質—${ASC_TRAITS[asc.key]}—を自然に発揮し、人々に印象を与えます。`,
+    aspects: [
+      `太陽${sun.sym}${sun.name} × 月${moon.sym}${moon.name}：意識と感情の対話が、独自の個性と深い魅力を生み出しています`,
+      `AC${asc.sym}${asc.name}の影響：外界への接し方に${asc.name}の性質が現れ、独特の存在感を醸し出します`,
+      `生まれた時刻が示す魂の方向性：${h_to_quality(info.h)}の時間帯に生まれたあなたは、${h_to_meaning(info.h)}の資質を持ちます`,
+    ],
+    advice: `${sun.name}の太陽と${moon.name}の月のコンビネーションは、強い個性と深い感受性の融合を示しています。この二つの力を意識的に統合することで、あなたの本来の輝きが最大限に発揮されます。`,
+  };
+
+  // 算命学
+  const sanmei = {
+    kyuseiMeaning: KYUSEI_MEANINGS[ky] || KYUSEI_MEANINGS["一白水星"],
+    tenchuMeaning: TENCHU_MEANINGS[tc] || TENCHU_MEANINGS["子丑天中殺"],
+    lifeTheme: `あなたの人生テーマは「${gogyoDayKan}の本質を生きる」こと。${masterLines[0]}その使命は、自らの才能を磨き、周囲の人々に光をもたらすことです。${yKS.kan}${yKS.shi}年生まれという星の配置が、あなたに特別な時代の役割を与えています。`,
+    advice: `${tc}の持つ意味を深く理解し、その「空白の時期」を恐れずに受け入れてください。その静寂の中にこそ、あなたの魂が最も成長する種が宿っています。`,
+  };
+
+  // 総合
+  const essence = `${yKS.kan}${yKS.shi}年に生まれた${sun.name}の魂よ。四柱推命・ホロスコープ・算命学の三術が一致して示すのは、${gogyoDayKan}の知恵と${sun.name}の輝きを宿したあなたの深い使命。${moon.name}の月が示す豊かな内面世界が、あなたを単なる才能の持ち主ではなく、人の心に触れる真の存在へと高めています。`;
+
+  const synthesis = {
+    essence,
+    love: `${moon.name}の月と${sun.name}の太陽が織りなす感情世界は、愛において深い誠実さと豊かさをもたらします。あなたは表面的な関係より、魂で通じ合う深い絆を求めます。${dKS.kan}${dKS.shi}の日柱が示す愛し方は、静かに、しかし確かに相手の人生に光をもたらすものです。`,
+    career: `${ky}の九星が示す才能と、${dayKan}日主の本質的な力が組み合わさり、あなたは人の心に触れる仕事・表現・教育・癒しの分野で本来の力を発揮します。${tc}を持つあなたは、既存の枠を超えた独自の道を切り開く力があります。`,
+    health: `${gogyoDayKan}の気質を持つあなたは、${health_by_gogyo(gogyoDayKan)}に気をつけることが大切です。心身のバランスを整えることで、命式本来の力が最大限に発揮されます。`,
+    spirituality: `${tc}が示す霊的な感受性と、${moon.name}の月が与える深い直感力。この二つがあなたの魂を高次の世界とつなぎます。夢・直感・シンクロニシティを大切にすることで、あなたの使命への道が自然と開かれていきます。`,
+    message: `${yKS.kan}${yKS.shi}の年に、北の大地あるいは日本のどこかで産声を上げたあなた。その生まれた瞬間に宇宙が与えた命式は、深く美しく、そして力強い。${age}年という月日が育てた叡智は今、最も深く輝く時を迎えています。あなたの存在そのものが、周囲の人への贈り物です。`,
+  };
+
+  return { shichusuimei, horoscope, sanmei, synthesis };
+}
+
+const ASC_TRAITS = {
+  aries:"積極性と行動力",taurus:"落ち着きと信頼感",gemini:"知性と親しみやすさ",
+  cancer:"温かさと包容力",leo:"存在感と輝き",virgo:"誠実さと几帳面さ",
+  libra:"優雅さと協調性",scorpio:"神秘性と深み",sagittarius:"自由さと明るさ",
+  capricorn:"落ち着きと責任感",aquarius:"個性と知性",pisces:"柔らかさと霊的な深み",
+};
+function h_to_quality(h) {
+  if(h>=4&&h<8) return "夜明け";
+  if(h>=8&&h<12) return "午前";
+  if(h>=12&&h<16) return "午後";
+  if(h>=16&&h<20) return "夕暮れ";
+  return "夜";
+}
+function h_to_meaning(h) {
+  if(h>=4&&h<8) return "新しい始まりへの希望と純粋さ";
+  if(h>=8&&h<12) return "行動力と知性";
+  if(h>=12&&h<16) return "成熟と安定";
+  if(h>=16&&h<20) return "深い洞察と感受性";
+  return "霊性と深い直感";
+}
+function health_by_gogyo(g) {
+  const m = {木:"肝臓・目・神経系",火:"心臓・血液・循環器",土:"消化器・脾臓・胃",金:"肺・大腸・皮膚",水:"腎臓・泌尿器・骨"};
+  return m[g]||"心身全体のバランス";
+}
+
+// ── メインApp ─────────────────────────────────────────────────────────────────
+function App() {
+  const [screen, setScreen] = useState("input");
+  const [form, setForm]   = useState({year:"",month:"",day:"",hour:"",minute:"",prefecture:"",gender:""});
+  const [result, setResult] = useState(null);
+  const [tab, setTab]     = useState("shichusuimei");
+
+  useEffect(() => {
+    setScreen("input");
+    setResult(null);
+  }, []);
+
+  const [stars] = useState(()=>Array.from({length:70},()=>({
+    x:Math.random()*100,y:Math.random()*100,
+    s:Math.random()*1.8+0.4,o:Math.random()*0.5+0.2,d:Math.random()*4,
+  })));
+
+  const canGo = form.year&&form.month&&form.day&&form.hour!==""&&form.minute!==""&&form.prefecture&&form.gender;
+
+  function go() {
+    if(!canGo) return;
+    const y=+form.year,m=+form.month,d=+form.day,h=+form.hour,min=+form.minute;
+    const lat=PREF_LAT[form.prefecture]??35.69;
+    const yKS=getYearKS(y), mKS=getMonthKS(y,m,d), dKS=getDayKS(y,m,d);
+    const hKS=getHourKS(h,JIKKAN.indexOf(dKS.kan));
+    const sun=getSunSign(m,d), moon=getMoonSign(y,m,d,h), asc=getAsc(h,min,lat);
+    const ky=getKyusei(y), tc=getTenchu(y);
+    const info={y,m,d,h,min,pref:form.prefecture,gender:form.gender,yKS,mKS,dKS,hKS,sun,moon,asc,ky,tc};
+    const reading=generateReading(info);
+    setResult({...info,reading});
+    setTab("shichusuimei");
+    setScreen("result");
+  }
+
+  return (
+    <div style={{minHeight:"100vh",background:"linear-gradient(155deg,#05040a 0%,#08071a 50%,#040810 100%)",fontFamily:"'Hiragino Kaku Gothic ProN','Meiryo',sans-serif",color:"#ffffff",position:"relative",overflow:"hidden"}}>
+      <style>{`
+        @keyframes tw{from{opacity:.2;transform:scale(1)}to{opacity:.9;transform:scale(1.6)}}
+        @keyframes fu{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+
+        /* 入力フォームの視認性強化 */
+        .ff {
+          width:100%; box-sizing:border-box;
+          background:rgba(255,255,255,.08);
+          border:2px solid rgba(180,150,255,.3);
+          border-radius:10px; color:#ffffff;
+          font-family:inherit; font-size:16px; font-weight:500;
+          padding:12px 14px; outline:none; transition:all .2s; appearance:none;
+          color-scheme: dark;
+        }
+        .ff::placeholder { color:rgba(255,255,255,.5); }
+        .ff:focus { border-color:#c8a8f8; background:rgba(180,150,255,.15); box-shadow:0 0 10px rgba(180,150,255,0.4); }
+        .ff option { background:#1a1430; color:#ffffff; }
+
+        /* タブボタンのコントラスト強化 */
+        .tb {
+          padding:10px 18px; border:1px solid rgba(180,150,255,.4); border-radius:20px;
+          background:rgba(255,255,255,.05); color:#d0c0e8;
+          font-family:inherit; font-size:14px; font-weight:600; cursor:pointer; transition:all .2s;
+        }
+        .tb:hover { background:rgba(180,150,255,.2); color:#ffffff; }
+        .tb.on { background:#7850c8; border-color:#c8a8f8; color:#ffffff; box-shadow:0 0 12px rgba(120,80,200,0.5); }
+      `}</style>
+
+      {/* 星空（背景） */}
+      <div style={{position:"fixed",inset:0,pointerEvents:"none",zIndex:0}}>
+        {stars.map((s,i)=><div key={i} style={{position:"absolute",left:`${s.x}%`,top:`${s.y}%`,width:`${s.s}px`,height:`${s.s}px`,borderRadius:"50%",background:i%3===0?"#c8a8f8":i%3===1?"#98c8f8":"#f8e8a8",opacity:s.o * 0.5,animation:`tw ${2+s.d}s ease-in-out infinite alternate`}}/>)}
+      </div>
+
+      <header style={{position:"relative",zIndex:10,textAlign:"center",padding:"40px 20px 24px"}}>
+        <div style={{fontSize:12,letterSpacing:".4em",color:"#b0a0d8",fontWeight:700,marginBottom:10}}>CELESTIAL DESTINY · 天命鑑定</div>
+        <h1 style={{fontSize:"clamp(28px,6vw,48px)",fontWeight:800,letterSpacing:".15em",color:"#ffffff",margin:"0 0 8px",textShadow:"0 0 20px rgba(180,140,255,.6)"}}>命 の 星 図</h1>
+        <div style={{width:100,height:3,background:"linear-gradient(90deg,transparent,#c8a8f8,transparent)",margin:"14px auto 0"}}/>
+      </header>
+
+      {/* 入力画面 */}
+      {screen==="input" && (
+        <main style={{position:"relative",zIndex:10,maxWidth:500,margin:"0 auto",padding:"0 20px 80px",animation:"fu .6s ease"}}>
+          <div style={{background:"rgba(20,15,40,.85)",border:"2px solid rgba(180,150,255,.3)",borderRadius:24,padding:"32px 28px",boxShadow:"0 20px 40px rgba(0,0,0,0.4)"}}>
+            <div style={{fontSize:13,color:"#d0c0e8",fontWeight:700,letterSpacing:".1em",marginBottom:28,textAlign:"center",borderBottom:"1px solid rgba(180,150,255,.2)",paddingBottom:12}}>✦ 生年月日時と出生地 ✦</div>
+
+            <Lbl>性別</Lbl>
+            <div style={{display:"flex",gap:10,marginBottom:24}}>
+              {["女性","男性","その他"].map(g=>(
+                <button key={g} onClick={()=>setForm(f=>({...f,gender:g}))}
+                  style={{flex:1,padding:"12px 0",borderRadius:12,fontFamily:"inherit",fontSize:15,fontWeight:700,cursor:"pointer",transition:"all .2s",background:form.gender===g?"#7850c8":"rgba(255,255,255,.1)",border:form.gender===g?"2px solid #c8a8f8":"2px solid transparent",color:"#ffffff"}}>
+                  {g}
+                </button>
+              ))}
+            </div>
+
+            <Lbl>生年月日</Lbl>
+            <div style={{display:"grid",gridTemplateColumns:"2fr 1fr 1fr",gap:10,marginBottom:24}}>
+              <input className="ff" type="number" placeholder="年" min="1900" max="2020" value={form.year} onChange={e=>setForm(f=>({...f,year:e.target.value}))} style={{colorScheme:"dark", WebkitTextFillColor:"#ffffff"}}/>
+              <input className="ff" type="number" placeholder="月" min="1" max="12" value={form.month} onChange={e=>setForm(f=>({...f,month:e.target.value}))} style={{colorScheme:"dark", WebkitTextFillColor:"#ffffff"}}/>
+              <input className="ff" type="number" placeholder="日" min="1" max="31" value={form.day} onChange={e=>setForm(f=>({...f,day:e.target.value}))} style={{colorScheme:"dark", WebkitTextFillColor:"#ffffff"}}/>
+            </div>
+
+            <Lbl>生まれた時間</Lbl>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:24}}>
+              <select className="ff" value={form.hour} onChange={e=>setForm(f=>({...f,hour:e.target.value}))}>
+                <option value="">時</option>
+                {Array.from({length:24},(_,i)=><option key={i} value={i}>{i}時</option>)}
+              </select>
+              <select className="ff" value={form.minute} onChange={e=>setForm(f=>({...f,minute:e.target.value}))}>
+                <option value="">分</option>
+                {[0,5,10,15,20,25,30,35,40,45,50,55].map(n=><option key={n} value={n}>{n}分</option>)}
+              </select>
+            </div>
+
+            <Lbl>出生地（都道府県）</Lbl>
+            <select className="ff" style={{marginBottom:32}} value={form.prefecture} onChange={e=>setForm(f=>({...f,prefecture:e.target.value}))}>
+              <option value="">都道府県を選択</option>
+              {PREFS.map(p=><option key={p} value={p}>{p}</option>)}
+            </select>
+
+            <button onClick={go} disabled={!canGo}
+              style={{width:"100%",padding:"18px",background:canGo?"linear-gradient(135deg,#7850c8,#3c64c8)":"#333",border:"none",borderRadius:14,color:canGo?"#ffffff":"#888",fontFamily:"inherit",fontSize:18,fontWeight:800,letterSpacing:".2em",cursor:canGo?"pointer":"not-allowed",boxShadow:canGo?"0 10px 20px rgba(120,80,200,0.4)":"none",transition:"all .3s"}}>
+              ✦ 命の星図を開く ✦
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* 結果画面 */}
+      {screen==="result" && result && (
+        <main style={{position:"relative",zIndex:10,maxWidth:800,margin:"0 auto",padding:"0 16px 80px",animation:"fu .6s ease"}}>
+
+          {/* 命式バー */}
+          <div style={{background:"rgba(30,20,60,.9)",border:"2px solid #7850c8",borderRadius:18,padding:"20px 24px",marginBottom:24,boxShadow:"0 10px 30px rgba(0,0,0,0.5)"}}>
+            <div style={{display:"flex",flexWrap:"wrap",gap:"10px 24px",fontSize:14,marginBottom:14,borderBottom:"1px solid rgba(255,255,255,.1)",paddingBottom:10}}>
+              <Chip l="生年月日" v={`${result.y}年${result.m}月${result.d}日 ${result.h}:${String(result.min).padStart(2,"0")}`}/>
+              <Chip l="出生地" v={result.pref}/><Chip l="性別" v={result.gender}/>
+            </div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:"10px 20px",fontSize:15,fontWeight:700}}>
+              {[["年柱",result.yKS],["月柱",result.mKS],["日柱",result.dKS],["時柱",result.hKS]].map(([l,v])=>(
+                <div key={l} style={{display:"flex",gap:6,alignItems:"center"}}>
+                  <span style={{fontSize:12,color:"#b0a0d8"}}>{l}</span>
+                  <span style={{color:"#ffffff",background:"rgba(180,150,255,.2)",padding:"2px 8px",borderRadius:4}}>{v.kan}{v.shi}</span>
+                </div>
+              ))}
+              <Chip l="太陽" v={`${result.sun.sym}${result.sun.name}`}/>
+              <Chip l="月" v={`${result.moon.sym}${result.moon.name}`}/>
+              <Chip l="九星" v={result.ky}/><Chip l="天中殺" v={result.tc}/>
+            </div>
+          </div>
+
+          {/* タブ */}
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:24}}>
+            {[{id:"shichusuimei",label:"☯ 四柱推命"},{id:"horoscope",label:"✧ ホロスコープ"},{id:"sanmei",label:"⊕ 算命学"},{id:"synthesis",label:"◈ 総合運命"}].map(t=>(
+              <button key={t.id} className={`tb ${tab===t.id?"on":""}`} onClick={()=>setTab(t.id)}>{t.label}</button>
+            ))}
+          </div>
+
+          <div key={tab} style={{animation:"fu .4s ease"}}>
+            {tab==="shichusuimei" && <Cards items={[
+              {t:"日主と命式の特性", b:result.reading.shichusuimei.dayMaster},
+              {t:"命式の特質", list:result.reading.shichusuimei.traits},
+              {t:"現在の運勢", b:result.reading.shichusuimei.fortune},
+              {t:"四柱推命からのメッセージ", b:result.reading.shichusuimei.advice, ac:true},
+            ]}/>}
+            {tab==="horoscope" && <Cards items={[
+              {t:`${result.sun.sym} 太陽星座：${result.sun.name}`, b:result.reading.horoscope.sunMeaning},
+              {t:`${result.moon.sym} 月星座：${result.moon.name}`, b:result.reading.horoscope.moonMeaning},
+              {t:`↑ AC：${result.asc.name}`, b:result.reading.horoscope.ascMeaning},
+              {t:"主要アスペクト", list:result.reading.horoscope.aspects},
+              {t:"ホロスコープからのメッセージ", b:result.reading.horoscope.advice, ac:true},
+            ]}/>}
+            {tab==="sanmei" && <Cards items={[
+              {t:`${result.ky}の運命`, b:result.reading.sanmei.kyuseiMeaning},
+              {t:`天中殺：${result.tc}`, b:result.reading.sanmei.tenchuMeaning},
+              {t:"人生のテーマ", b:result.reading.sanmei.lifeTheme},
+              {t:"算命学からのメッセージ", b:result.reading.sanmei.advice, ac:true},
+            ]}/>}
+            {tab==="synthesis" && (
+              <div style={{display:"grid", gap:16}}>
+                <div style={{padding:"30px",background:"rgba(120,80,200,.25)",border:"2px solid #c8a8f8",borderRadius:20,textAlign:"center"}}>
+                  <div style={{fontSize:11,color:"#c8a8f8",letterSpacing:".3em",marginBottom:14}}>✦ 三術の共鳴 ✦</div>
+                  <p style={{margin:0,fontSize:18,lineHeight:2,color:"#ffffff",fontWeight:700}}>{result.reading.synthesis.essence}</p>
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                  {[{t:"♡ 愛と人間関係",v:result.reading.synthesis.love},{t:"✦ 仕事と使命",v:result.reading.synthesis.career},{t:"◈ 健康",v:result.reading.synthesis.health},{t:"✧ 霊性と使命",v:result.reading.synthesis.spirituality}].map((c,i)=>(
+                    <div key={i} style={{padding:"20px",background:"rgba(255,255,255,.08)",border:"1px solid rgba(180,150,255,.3)",borderRadius:16}}>
+                      <div style={{fontSize:14,fontWeight:800,color:"#c8a8f8",marginBottom:10}}>{c.t}</div>
+                      <p style={{margin:0,fontSize:15,lineHeight:1.8,color:"#ffffff"}}>{c.v}</p>
+                    </div>
+                  ))}
+                </div>
+                <div style={{padding:"28px 24px",background:"rgba(0,0,0,.3)",border:"1px solid rgba(255,255,255,.1)",borderRadius:16,textAlign:"center",position:"relative",overflow:"hidden"}}>
+                  <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:"linear-gradient(90deg,transparent,rgba(180,150,255,.5),rgba(100,180,255,.4),transparent)"}}/>
+                  <div style={{fontSize:10,color:"#b0a0d8",letterSpacing:".35em",marginBottom:18}}>✦ CELESTIAL MESSAGE ✦</div>
+                  <p style={{margin:"0 0 18px",fontSize:15,lineHeight:2.2,color:"#ffffff"}}>{result.reading.synthesis.message}</p>
+                  <div style={{fontSize:18,color:"rgba(180,150,255,.4)",letterSpacing:".5em"}}>✦ ✧ ✦</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div style={{textAlign:"center",marginTop:40}}>
+            <button onClick={()=>{setScreen("input");setResult(null);}}
+              style={{padding:"12px 32px",background:"rgba(255,255,255,.1)",border:"2px solid #7850c8",borderRadius:30,color:"#ffffff",fontWeight:700,fontSize:15,cursor:"pointer",transition:"all .2s"}}>
+              ← 別の命式を鑑定する
+            </button>
+          </div>
+        </main>
+      )}
+    </div>
+  );
+}
+
+// ── 補助コンポーネント（強化版） ──────────────────────────────────────────────
+function Lbl({children}) {
+  return <div style={{fontSize:14,fontWeight:800,color:"#c8a8f8",letterSpacing:".1em",marginBottom:10,paddingLeft:4}}>{children}</div>;
+}
+
+function Chip({l,v}) {
+  return <div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:12,color:"#b0a0d8",fontWeight:700}}>{l}</span><span style={{color:"#ffffff",fontWeight:700}}>{v}</span></div>;
+}
+
+function Cards({items}) {
+  return (
+    <div style={{display:"grid",gap:16}}>
+      {items.map((s,i)=>(
+        <div key={i} style={{
+          padding:"24px",
+          background:s.ac?"linear-gradient(135deg,rgba(120,80,200,.4),rgba(60,100,200,.3))":"rgba(30,25,50,.9)",
+          border:s.ac?"2px solid #c8a8f8":"1px solid rgba(180,150,255,.3)",
+          borderRadius:18,
+          boxShadow:"0 4px 15px rgba(0,0,0,0.3)"
+        }}>
+          <div style={{fontSize:13,fontWeight:800,color:s.ac?"#ffffff":"#c8a8f8",letterSpacing:".1em",marginBottom:12,textTransform:"uppercase"}}>{s.t}</div>
+          {s.b&&<p style={{margin:0,fontSize:16,lineHeight:1.8,color:"#ffffff",fontWeight:500}}>{s.b}</p>}
+          {s.list&&<div style={{display:"grid",gap:10,marginTop:10}}>
+            {s.list.map((item,j)=>(
+              <div key={j} style={{display:"flex",gap:10,fontSize:15,lineHeight:1.6,color:"#eee",alignItems:"flex-start"}}>
+                <span style={{color:"#c8a8f8",fontSize:18}}>✦</span>{item}
+              </div>
+            ))}
+          </div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
